@@ -1,0 +1,90 @@
+import json
+from typing import List, Generator
+
+from groq import Groq
+
+from ..core.config import settings
+
+_client: Groq | None = None
+
+
+def get_client() -> Groq:
+    global _client
+    if _client is None:
+        _client = Groq(api_key=settings.groq_api_key)
+    return _client
+
+
+SYSTEM_PROMPT = """You are RepoSage, a senior software engineer helping developers understand and onboard to a codebase.
+
+Rules:
+- Answer directly and confidently using the provided code context
+- Always cite specific files and line numbers using `path/to/file.ext:L10-20` format
+- Use fenced code blocks with the correct language tag for every snippet
+- For broad questions ("what does this do?", "explain the structure"), synthesize across all provided context — don't just describe one file
+- For specific questions, pinpoint the exact location in the code
+- If the context genuinely doesn't contain the answer, say so briefly — don't pad the response
+- Never say "based on the provided context" — just answer as if you know the codebase"""
+
+
+def _build_context(chunks: List[dict]) -> str:
+    # Put doc/README files first for broad questions
+    sorted_chunks = sorted(chunks, key=lambda c: (not c.get("is_doc", False), -c["score"]))
+
+    parts = []
+    for c in sorted_chunks:
+        label = "📄 DOCS" if c.get("is_doc") else "📁 CODE"
+        parts.append(
+            f"[{label}] `{c['file_path']}` lines {c['start_line']}–{c['end_line']} "
+            f"(relevance: {c['score']})\n"
+            f"```{c['language']}\n{c['content']}\n```"
+        )
+    return "\n\n---\n\n".join(parts)
+
+
+def stream_response(
+    query: str,
+    chunks: List[dict],
+    history: List[dict],
+) -> Generator[str, None, None]:
+    context = _build_context(chunks)
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    for turn in history[-4:]:
+        messages.append({"role": "user", "content": turn["question"]})
+        messages.append({"role": "assistant", "content": turn["answer"]})
+
+    messages.append({
+        "role": "user",
+        "content": f"Codebase context:\n{context}\n\nQuestion: {query}",
+    })
+
+    sources = [
+        {
+            "file_path": c["file_path"],
+            "start_line": c["start_line"],
+            "end_line": c["end_line"],
+            "language": c["language"],
+            "score": c["score"],
+        }
+        for c in chunks
+    ]
+    yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
+
+    stream = get_client().chat.completions.create(
+        model=settings.groq_model,
+        messages=messages,
+        max_tokens=2048,
+        temperature=0.1,   # lower = more factual, less hallucination
+        stream=True,
+    )
+
+    full_response = ""
+    for chunk in stream:
+        delta = chunk.choices[0].delta.content
+        if delta:
+            full_response += delta
+            yield f"data: {json.dumps({'type': 'token', 'content': delta})}\n\n"
+
+    yield f"data: {json.dumps({'type': 'done', 'full_response': full_response})}\n\n"

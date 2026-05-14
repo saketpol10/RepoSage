@@ -1,0 +1,131 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("rs_token");
+}
+
+export function setToken(token: string) {
+  localStorage.setItem("rs_token", token);
+}
+
+export function clearToken() {
+  localStorage.removeItem("rs_token");
+  localStorage.removeItem("rs_user");
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers ?? {}),
+    },
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(body.detail ?? "Request failed");
+  }
+
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+// ── Types ──────────────────────────────────────────────────────────────────
+
+export interface User {
+  id: number;
+  email: string;
+  username: string;
+  role: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+export interface Repo {
+  id: number;
+  name: string;
+  description: string;
+  github_url: string | null;
+  status: "pending" | "indexing" | "indexed" | "failed";
+  file_count: number;
+  chunk_count: number;
+  created_at: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  sources: Source[];
+  created_at: string;
+}
+
+export interface ChatSession {
+  id: number;
+  repo_id: number;
+  created_at: string;
+  messages: ChatMessage[];
+}
+
+export interface Source {
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  language: string;
+  score: number;
+}
+
+// ── API client ─────────────────────────────────────────────────────────────
+
+export const api = {
+  auth: {
+    register: (data: { email: string; username: string; password: string }) =>
+      request<AuthResponse>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    login: (data: { email: string; password: string }) =>
+      request<AuthResponse>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    me: () => request<User>("/api/auth/me"),
+  },
+
+  repos: {
+    list: () => request<Repo[]>("/api/repos"),
+    create: (data: { name: string; description: string; github_url: string }) =>
+      request<Repo>("/api/repos", { method: "POST", body: JSON.stringify(data) }),
+    get: (id: number) => request<Repo>(`/api/repos/${id}`),
+    delete: (id: number) =>
+      request<void>(`/api/repos/${id}`, { method: "DELETE" }),
+  },
+
+  chat: {
+    getSessions: (repoId: number) =>
+      request<ChatSession[]>(`/api/chat/sessions/${repoId}`),
+    deleteSession: (sessionId: number) =>
+      request<void>(`/api/chat/sessions/${sessionId}`, { method: "DELETE" }),
+
+    stream(data: { repo_id: number; query: string; session_id?: number }) {
+      const token = getToken();
+      return fetch(`${API_URL}/api/chat/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(data),
+      });
+    },
+  },
+};
