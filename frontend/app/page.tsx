@@ -188,8 +188,6 @@ export default function LandingPage() {
         <div className="flex items-center justify-center gap-2">
           <span className="text-indigo-400">⬡</span>
           <span>RepoSage</span>
-          <span className="mx-2">·</span>
-          <span>Built with FastAPI, Qdrant & Groq</span>
         </div>
       </footer>
     </div>

@@ -67,9 +67,7 @@ export default function SignupPage() {
           </div>
         </div>
 
-        <p className="text-xs text-zinc-600">
-          Powered by Groq · Qdrant · sentence-transformers
-        </p>
+        <p className="text-xs text-zinc-600">© 2026 RepoSage</p>
       </div>
 
       {/* Right panel — form */}
