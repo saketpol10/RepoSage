@@ -35,8 +35,11 @@ def retrieve_chunks(query: str, repo_id: int, k: int = 8) -> List[dict]:
         with_payload=True,
     )
 
-    # Drop low-quality chunks
+    # Drop low-quality chunks, but always keep at least 3 results so broad
+    # questions ("what is this repo about?") still get context.
     results = [r for r in raw if r.score >= SCORE_THRESHOLD]
+    if not results and raw:
+        results = list(raw[:3])
 
     # Always pull in the best README/docs chunk if not already present
     top_paths = {r.payload["file_path"] for r in results}
