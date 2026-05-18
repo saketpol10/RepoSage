@@ -1,6 +1,6 @@
 # RepoSage
 
-AI-powered codebase onboarding assistant. Index any public GitHub repo and ask natural language questions — every answer is cited with the exact file and line numbers.
+AI-powered codebase onboarding assistant. Index any public GitHub repo and ask natural language questions — every answer is cited with the exact file and line numbers. Access the app at https://reposage-app.vercel.app/
 
 ## Stack
 
