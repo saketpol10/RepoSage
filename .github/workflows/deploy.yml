@@ -1,7 +1,6 @@
 name: Deploy
 
-# Railway backend deploys automatically via native GitHub integration
-# (linked in Railway dashboard → service → Settings → Connect Repo)
+# Frontend only — the backend is not currently hosted
 
 on:
   push:

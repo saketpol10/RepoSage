@@ -11,8 +11,8 @@ AI-powered codebase onboarding assistant. Index any public GitHub repo and ask n
 | LLM | Groq (llama-3.3-70b-versatile) — streaming |
 | Embeddings | all-MiniLM-L6-v2 (sentence-transformers) |
 | Frontend | Next.js 15 · TypeScript · Tailwind CSS |
-| Database | PostgreSQL (Railway) |
-| Deploy | Railway (backend) + Vercel (frontend) |
+| Database | PostgreSQL (SQLite fallback for local dev) |
+| Deploy | Vercel (frontend) · backend not currently hosted |
 
 ---
 
@@ -65,36 +65,32 @@ docker compose up --build
 1. Create a cluster at [cloud.qdrant.io](https://cloud.qdrant.io)
 2. Copy the cluster URL and API key
 
-### 2. Railway (backend + Postgres)
-1. Push this repo to GitHub
-2. Create a new Railway project → **Deploy from GitHub repo**
-3. Add a **PostgreSQL** plugin — Railway injects `DATABASE_URL` automatically
-4. Set environment variables (Settings → Variables):
-   ```
-   GROQ_API_KEY=...
-   QDRANT_URL=...
-   QDRANT_API_KEY=...
-   SECRET_KEY=<openssl rand -hex 32>
-   CORS_ORIGINS=https://your-app.vercel.app
-   ```
-5. Railway will build from `railway.json` and deploy
+### 2. Backend + Postgres
+The backend is not currently hosted. To deploy it, use any host that can build `backend/Dockerfile` (health check: `/health`) and provide a PostgreSQL `DATABASE_URL`. Set these environment variables:
+```
+DATABASE_URL=...
+GROQ_API_KEY=...
+QDRANT_URL=...
+QDRANT_API_KEY=...
+SECRET_KEY=<openssl rand -hex 32>
+CORS_ORIGINS=https://your-app.vercel.app
+```
 
 ### 3. Vercel (frontend)
 1. Import the repo in [vercel.com](https://vercel.com) → set **Root Directory** to `frontend`
 2. Add environment variable:
    ```
-   NEXT_PUBLIC_API_URL=https://your-railway-backend.up.railway.app
+   NEXT_PUBLIC_API_URL=https://your-backend-url
    ```
 3. Deploy
 
 ### 4. CI/CD (GitHub Actions)
 Add these secrets to your GitHub repo:
-- `RAILWAY_TOKEN` — from Railway dashboard → Account → Tokens
 - `VERCEL_TOKEN` — from Vercel → Settings → Tokens
 - `VERCEL_ORG_ID` — from `.vercel/project.json` after first `vercel` deploy
 - `VERCEL_PROJECT_ID` — same file
 
-Every push to `main` will auto-deploy both services.
+Every push to `main` will auto-deploy the frontend.
 
 ---
 
