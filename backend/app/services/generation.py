@@ -75,9 +75,10 @@ def stream_response(
     stream = get_client().chat.completions.create(
         model=settings.groq_model,
         messages=messages,
-        max_tokens=2048,
+        max_tokens=4096,   # reasoning models spend part of this budget thinking
         temperature=0.1,   # lower = more factual, less hallucination
         stream=True,
+        extra_body={"reasoning_effort": "low"},
     )
 
     full_response = ""

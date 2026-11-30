@@ -8,7 +8,7 @@ AI-powered codebase onboarding assistant. Index any public GitHub repo and ask n
 |---|---|
 | Backend | FastAPI · Python 3.13 · SQLAlchemy · JWT auth |
 | Vector DB | Qdrant Cloud (free tier) |
-| LLM | Groq (llama-3.3-70b-versatile) — streaming |
+| LLM | Groq (openai/gpt-oss-120b) — streaming |
 | Embeddings | all-MiniLM-L6-v2 (sentence-transformers) |
 | Frontend | Next.js 15 · TypeScript · Tailwind CSS |
 | Database | PostgreSQL (SQLite fallback for local dev) |
@@ -98,4 +98,4 @@ Every push to `main` will auto-deploy the frontend.
 
 1. **Index** — paste a public GitHub repo URL; the backend fetches every code file via the GitHub API, chunks it with language-aware splitters, embeds with `all-MiniLM-L6-v2`, and stores in Qdrant
 2. **Retrieve** — your question is embedded and the top-5 most relevant code chunks are pulled from Qdrant with a repo-scoped filter
-3. **Generate** — chunks + conversation history are sent to Groq (llama-3.3-70b) which streams a markdown answer with file citations back to the browser via SSE
+3. **Generate** — chunks + conversation history are sent to Groq (gpt-oss-120b) which streams a markdown answer with file citations back to the browser via SSE
