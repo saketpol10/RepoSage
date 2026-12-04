@@ -2,7 +2,7 @@ from typing import List
 
 from qdrant_client.models import Filter, FieldCondition, MatchValue
 
-from .ingestion import get_model, get_qdrant
+from .ingestion import embed, get_qdrant
 from ..core.config import settings
 
 # Files that give high-level repo context — always try to surface one
@@ -16,15 +16,12 @@ def _is_doc_file(path: str) -> bool:
 
 
 def retrieve_chunks(query: str, repo_id: int, k: int = 8) -> List[dict]:
-    model = get_model()
     client = get_qdrant()
 
     repo_filter = Filter(
         must=[FieldCondition(key="repo_id", match=MatchValue(value=repo_id))]
     )
-    query_vector = model.encode(
-        [query], convert_to_numpy=True, normalize_embeddings=True
-    )[0].tolist()
+    query_vector = embed([query])[0].tolist()
 
     # Primary semantic search — fetch extra candidates to filter from
     raw = client.search(

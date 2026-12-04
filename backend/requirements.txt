@@ -9,7 +9,7 @@ python-dotenv==1.0.1
 pydantic-settings==2.6.1
 pydantic[email]==2.10.3
 qdrant-client==1.12.1
-sentence-transformers==3.3.1
+fastembed==0.9.1
 langchain-text-splitters==0.3.2
 groq==0.13.0
 requests==2.32.3

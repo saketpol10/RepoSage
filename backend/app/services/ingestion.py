@@ -8,7 +8,10 @@ from typing import List, Tuple, Optional
 
 import requests
 from langchain_text_splitters import RecursiveCharacterTextSplitter, Language
-from sentence_transformers import SentenceTransformer
+import os
+
+import numpy as np
+from fastembed import TextEmbedding
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
 
@@ -16,17 +19,30 @@ from ..core.config import settings
 
 logger = logging.getLogger(__name__)
 
-_model: Optional[SentenceTransformer] = None
+_model: Optional[TextEmbedding] = None
 
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 VECTOR_SIZE = 384  # all-MiniLM-L6-v2
 
+# Cache the downloaded model under /tmp on Vercel too
+MODEL_CACHE_DIR = os.getenv("FASTEMBED_CACHE_PATH") or (
+    "/tmp/fastembed" if os.getenv("VERCEL") else None
+)
 
-def get_model() -> SentenceTransformer:
+
+def get_model() -> TextEmbedding:
     global _model
     if _model is None:
         logger.info("Loading embedding model...")
-        _model = SentenceTransformer("all-MiniLM-L6-v2")
+        _model = TextEmbedding(EMBEDDING_MODEL, cache_dir=MODEL_CACHE_DIR)
     return _model
+
+
+def embed(texts: List[str]) -> np.ndarray:
+    """Embed texts as unit-length vectors (cosine similarity == dot product)."""
+    vectors = np.array(list(get_model().embed(texts)), dtype=np.float32)
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    return vectors / np.clip(norms, 1e-12, None)
 
 
 def get_qdrant() -> QdrantClient:
@@ -195,16 +211,16 @@ def fetch_github_files(github_url: str, token: str = "") -> List[Tuple[str, str]
 def ingest_repo(repo_id: int, github_url: str, db) -> Tuple[int, int]:
     from ..models.models import Repository
 
-    client = get_qdrant()
-    model = get_model()
-    ensure_collection(client)
-
     repo = db.query(Repository).filter(Repository.id == repo_id).first()
     if repo:
         repo.status = "indexing"
         db.commit()
 
     try:
+        # Inside the try so a Qdrant failure marks the repo "failed", not stuck "pending"
+        client = get_qdrant()
+        ensure_collection(client)
+
         files = fetch_github_files(github_url, token=settings.github_token)
 
         all_chunks: List[dict] = []
@@ -215,11 +231,7 @@ def ingest_repo(repo_id: int, github_url: str, db) -> Tuple[int, int]:
         batch_size = 64
         for i in range(0, len(all_chunks), batch_size):
             batch = all_chunks[i : i + batch_size]
-            embeddings = model.encode(
-                [c["content"] for c in batch],
-                convert_to_numpy=True,
-                normalize_embeddings=True,
-            )
+            embeddings = embed([c["content"] for c in batch])
             points = [
                 PointStruct(
                     id=str(uuid.uuid4()),

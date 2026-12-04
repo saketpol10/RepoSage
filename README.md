@@ -9,10 +9,10 @@ AI-powered codebase onboarding assistant. Index any public GitHub repo and ask n
 | Backend | FastAPI · Python 3.13 · SQLAlchemy · JWT auth |
 | Vector DB | Qdrant Cloud (free tier) |
 | LLM | Groq (openai/gpt-oss-120b) — streaming |
-| Embeddings | all-MiniLM-L6-v2 (sentence-transformers) |
+| Embeddings | all-MiniLM-L6-v2 (FastEmbed / ONNX Runtime, no PyTorch) |
 | Frontend | Next.js 15 · TypeScript · Tailwind CSS |
-| Database | PostgreSQL (SQLite fallback for local dev) |
-| Deploy | Vercel (frontend) · backend not currently hosted |
+| Database | Neon PostgreSQL (SQLite fallback for local dev) |
+| Deploy | Vercel: frontend via GitHub Actions, backend as a Python (FastAPI) function |
 
 ---
 
@@ -65,16 +65,24 @@ docker compose up --build
 1. Create a cluster at [cloud.qdrant.io](https://cloud.qdrant.io)
 2. Copy the cluster URL and API key
 
-### 2. Backend + Postgres
-The backend is not currently hosted. To deploy it, use any host that can build `backend/Dockerfile` (health check: `/health`) and provide a PostgreSQL `DATABASE_URL`. Set these environment variables:
+### 2. Backend (Vercel) + Postgres (Neon)
+The backend runs on Vercel as a Python function (entry point `backend/index.py`, config in `backend/vercel.json`). Live at https://reposage-backend.vercel.app (health check: `/health`, API docs: `/api/docs`).
+
+1. Create a Vercel project with **Root Directory** `backend` and connect it to this repo. Pushes that change `backend/` deploy it; other pushes are skipped.
+2. Add Neon from the Vercel Marketplace (Storage → Neon) with the env prefix `DATABASE`, which provides `DATABASE_URL`.
+3. Add these environment variables (as secrets):
 ```
-DATABASE_URL=...
 GROQ_API_KEY=...
 QDRANT_URL=...
 QDRANT_API_KEY=...
+GITHUB_TOKEN=...            # read-only, public repos; raises the GitHub API limit
 SECRET_KEY=<openssl rand -hex 32>
 CORS_ORIGINS=https://your-app.vercel.app
 ```
+
+The embedding model (~90 MB) is downloaded to `/tmp` on a cold start, so the first request after idle takes a few seconds longer. Indexing must finish within Vercel's 5-minute function limit, which covers typical small and medium repos.
+
+`backend/Dockerfile` builds the same backend as a container for any other host.
 
 ### 3. Vercel (frontend)
 1. Import the repo in [vercel.com](https://vercel.com) → set **Root Directory** to `frontend`
