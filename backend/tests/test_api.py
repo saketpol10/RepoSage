@@ -1,0 +1,138 @@
+import json
+from datetime import datetime, timedelta
+
+from app.api import repos
+from app.models.models import ChatMessage, Repository
+from app.services import ingestion
+
+
+def add_repo(client, auth):
+    r = client.post(
+        "/api/repos", json={"name": "w", "github_url": "https://github.com/o/w"}, headers=auth
+    )
+    assert r.status_code == 201
+    return r.json()["id"]
+
+
+def ask(client, auth, repo_id, query, session_id=None):
+    r = client.post(
+        "/api/chat/stream",
+        json={"repo_id": repo_id, "query": query, "session_id": session_id},
+        headers={**auth, "Origin": "http://localhost:3000"},
+    )
+    events = [json.loads(x[6:]) for x in r.text.split("\n") if x.startswith("data: ")]
+    return r, events
+
+
+def test_auth(client, signup):
+    auth = signup()
+    assert client.get("/api/auth/me", headers=auth).json()["username"] == "ada"
+    assert client.get("/api/repos").status_code in (401, 403)
+    assert client.get("/api/repos", headers={"Authorization": "Bearer x"}).status_code == 401
+    bad = {"email": "ada@example.com", "password": "nope"}
+    assert client.post("/api/auth/login", json=bad).status_code == 401
+
+
+def test_short_password_rejected(client):
+    body = {"email": "b@example.com", "username": "b", "password": "short"}
+    assert client.post("/api/auth/register", json=body).status_code == 422
+
+
+def test_index_chat_and_follow_up(client, signup, llm):
+    auth = signup()
+    rid = add_repo(client, auth)
+    repo = client.get(f"/api/repos/{rid}", headers=auth).json()
+    assert (repo["status"], repo["file_count"]) == ("indexed", 2)
+
+    r, events = ask(client, auth, rid, "how does login work")
+    assert [e["type"] for e in events] == ["sources", "token", "token", "done"]
+    # Browsers can only read the session id if CORS exposes it
+    assert "x-session-id" in r.headers["access-control-expose-headers"].lower()
+
+    ask(client, auth, rid, "and then?", int(r.headers["x-session-id"]))
+    sent = [m["content"] for m in llm.calls[1]]
+    assert "how does login work" in sent and "answer 1!" in sent
+
+
+def test_context_has_line_numbers(client, signup, llm):
+    auth = signup()
+    ask(client, auth, add_repo(client, auth), "login user")
+    assert "2 |     return check_password(user)" in llm.calls[0][-1]["content"]
+
+
+def test_broad_question_includes_readme_intro(client, signup, llm):
+    auth = signup()
+    _, events = ask(client, auth, add_repo(client, auth), "zzz qqq?")
+    assert "README.md" in [s["file_path"] for s in events[0]["sources"]]
+
+
+def test_llm_failure_is_reported_and_not_saved(client, signup, llm, db_session):
+    auth = signup()
+    rid = add_repo(client, auth)
+    llm.error = RuntimeError("secret detail")
+    r, events = ask(client, auth, rid, "login")
+    assert events[-1]["type"] == "error"
+    assert "secret detail" not in r.text
+    assert db_session().query(ChatMessage).filter_by(role="assistant").count() == 0
+
+    # The failed turn must not break the pairing of later history
+    llm.error = None
+    sid = int(r.headers["x-session-id"])
+    ask(client, auth, rid, "second", sid)
+    ask(client, auth, rid, "third", sid)
+    roles = [m["role"] for m in llm.calls[-1]]
+    assert roles == ["system", "user", "assistant", "user"]
+    assert llm.calls[-1][1]["content"] == "second"
+
+
+def test_users_are_isolated(client, signup, llm):
+    a, b = signup("ada"), signup("bob")
+    rid = add_repo(client, a)
+    assert client.get(f"/api/repos/{rid}", headers=b).status_code == 404
+    assert client.delete(f"/api/repos/{rid}", headers=b).status_code == 404
+    assert ask(client, b, rid, "login")[0].status_code == 404
+
+
+def test_session_belongs_to_one_repo(client, signup, llm):
+    auth = signup()
+    first, second = add_repo(client, auth), add_repo(client, auth)
+    r, _ = ask(client, auth, first, "login")
+    assert ask(client, auth, second, "login", int(r.headers["x-session-id"]))[0].status_code == 404
+
+
+def test_unknown_repo_rejected_up_front(client, signup, monkeypatch):
+    def missing(url, token=""):
+        raise ValueError("Repository not found")
+
+    auth = signup()
+    monkeypatch.setattr(repos, "check_github_repo", missing)
+    r = client.post("/api/repos", json={"name": "x", "github_url": "x"}, headers=auth)
+    assert (r.status_code, r.json()["detail"]) == (400, "Repository not found")
+    assert client.get("/api/repos", headers=auth).json() == []
+
+
+def test_interrupted_indexing_becomes_failed(client, signup, db_session):
+    auth = signup()
+    rid = add_repo(client, auth)
+    db = db_session()
+    repo = db.get(Repository, rid)
+    repo.status, repo.created_at = "indexing", datetime.utcnow() - timedelta(minutes=11)
+    db.commit()
+    assert client.get("/api/repos", headers=auth).json()[0]["status"] == "failed"
+
+
+def test_indexing_past_deadline_fails_and_cleans_up(client, signup, qdrant, monkeypatch):
+    monkeypatch.setattr(ingestion, "INDEX_TIME_LIMIT", -1)
+    auth = signup()
+    rid = add_repo(client, auth)
+    assert client.get(f"/api/repos/{rid}", headers=auth).json()["status"] == "failed"
+    assert qdrant.count("code_chunks").count == 0
+
+
+def test_delete_removes_vectors(client, signup, qdrant, llm):
+    auth = signup()
+    rid = add_repo(client, auth)
+    ask(client, auth, rid, "login")
+    assert qdrant.count("code_chunks").count > 0
+    assert client.delete(f"/api/repos/{rid}", headers=auth).status_code == 204
+    assert qdrant.count("code_chunks").count == 0

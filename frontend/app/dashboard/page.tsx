@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { api, Repo } from "@/lib/api";
+import { api, ApiError, Repo } from "@/lib/api";
 import { getStoredUser, logout, isLoggedIn } from "@/lib/auth";
 import RepoCard from "@/components/repo/RepoCard";
 
@@ -15,15 +15,22 @@ export default function DashboardPage() {
   const [form, setForm] = useState({ name: "", description: "", github_url: "" });
   const [addError, setAddError] = useState("");
   const [adding, setAdding] = useState(false);
+  const [error, setError] = useState("");
+  const busy = repos.some((r) => r.status === "pending" || r.status === "indexing");
 
   const loadRepos = useCallback(async () => {
     try {
       const data = await api.repos.list();
       setRepos(data);
-    } catch {
-      // token expired
-      logout();
-      router.push("/login");
+      setError("");
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 401) {
+        // token expired
+        logout();
+        router.push("/login");
+      } else {
+        setError("Couldn't load your repositories. Please refresh in a moment.");
+      }
     } finally {
       setLoading(false);
     }
@@ -32,12 +39,14 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!isLoggedIn()) { router.push("/login"); return; }
     loadRepos();
-    // Poll for status updates every 5s while any repo is indexing
-    const interval = setInterval(() => {
-      loadRepos();
-    }, 5000);
-    return () => clearInterval(interval);
   }, [router, loadRepos]);
+
+  // Poll for status updates every 5s while any repo is indexing
+  useEffect(() => {
+    if (!busy) return;
+    const interval = setInterval(loadRepos, 5000);
+    return () => clearInterval(interval);
+  }, [busy, loadRepos]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -57,8 +66,12 @@ export default function DashboardPage() {
 
   async function handleDelete(id: number) {
     if (!confirm("Delete this repository and all its indexed data?")) return;
-    await api.repos.delete(id);
-    setRepos((prev) => prev.filter((r) => r.id !== id));
+    try {
+      await api.repos.delete(id);
+      setRepos((prev) => prev.filter((r) => r.id !== id));
+    } catch {
+      setError("Couldn't delete the repository. Please try again.");
+    }
   }
 
   function handleLogout() {
@@ -166,10 +179,14 @@ export default function DashboardPage() {
           </form>
         )}
 
+        {error && (
+          <p className="text-sm text-red-400 bg-red-400/10 px-3 py-2 rounded-lg">{error}</p>
+        )}
+
         {/* Repo grid */}
         {loading ? (
           <div className="text-zinc-500 text-sm">Loading…</div>
-        ) : repos.length === 0 ? (
+        ) : repos.length === 0 && error ? null : repos.length === 0 ? (
           <div className="glass rounded-xl p-10 text-center space-y-2">
             <p className="text-zinc-400">No repositories yet.</p>
             <p className="text-xs text-zinc-600">Add a GitHub repo above to get started.</p>

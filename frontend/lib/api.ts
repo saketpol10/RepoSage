@@ -14,6 +14,23 @@ export function clearToken() {
   localStorage.removeItem("rs_user");
 }
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => ({ detail: res.statusText }));
+  const detail = body.detail;
+  const message = Array.isArray(detail)
+    ? detail.map((e: { msg?: string }) => e.msg ?? JSON.stringify(e)).join(", ")
+    : typeof detail === "string" && detail
+    ? detail
+    : "Request failed";
+  return new ApiError(message, res.status);
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
@@ -25,16 +42,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     },
   });
 
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ detail: res.statusText }));
-    const detail = body.detail;
-    const message = Array.isArray(detail)
-      ? detail.map((e: { msg?: string }) => e.msg ?? JSON.stringify(e)).join(", ")
-      : typeof detail === "string"
-      ? detail
-      : "Request failed";
-    throw new Error(message);
-  }
+  if (!res.ok) throw await toApiError(res);
 
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -122,9 +130,9 @@ export const api = {
     deleteSession: (sessionId: number) =>
       request<void>(`/api/chat/sessions/${sessionId}`, { method: "DELETE" }),
 
-    stream(data: { repo_id: number; query: string; session_id?: number }) {
+    async stream(data: { repo_id: number; query: string; session_id?: number }) {
       const token = getToken();
-      return fetch(`${API_URL}/api/chat/stream`, {
+      const res = await fetch(`${API_URL}/api/chat/stream`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -132,6 +140,8 @@ export const api = {
         },
         body: JSON.stringify(data),
       });
+      if (!res.ok) throw await toApiError(res);
+      return res;
     },
   },
 };

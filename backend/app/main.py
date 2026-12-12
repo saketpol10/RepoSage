@@ -16,6 +16,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Without this, browsers hide the header and follow-up questions lose their session
+    expose_headers=["X-Session-Id"],
 )
 
 app.include_router(auth.router, prefix="/api")

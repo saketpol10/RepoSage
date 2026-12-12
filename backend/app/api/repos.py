@@ -1,15 +1,28 @@
+from datetime import datetime, timedelta
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
 from sqlalchemy.orm import Session
 
+from ..core.config import settings
 from ..core.database import get_db
 from ..core.security import get_current_user
 from ..models.models import User, Repository
 from ..schemas.schemas import RepoCreate, RepoOut
-from ..services.ingestion import ingest_repo, delete_repo_vectors
+from ..services.ingestion import check_github_repo, ingest_repo, delete_repo_vectors
 
 router = APIRouter(prefix="/repos", tags=["repos"])
+
+# Indexing can't outlive the 5-minute function limit, so anything older was interrupted
+STALE_AFTER = timedelta(minutes=10)
+
+
+def _fail_if_interrupted(repo: Repository, db: Session) -> Repository:
+    if repo.status in ("pending", "indexing") and datetime.utcnow() - repo.created_at > STALE_AFTER:
+        repo.status = "failed"
+        db.commit()
+        db.refresh(repo)
+    return repo
 
 
 @router.get("", response_model=List[RepoOut])
@@ -17,7 +30,10 @@ def list_repos(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return db.query(Repository).filter(Repository.owner_id == current_user.id).all()
+    repos = db.query(Repository).filter(
+        Repository.owner_id == current_user.id
+    ).order_by(Repository.id.desc()).all()
+    return [_fail_if_interrupted(r, db) for r in repos]
 
 
 @router.post("", response_model=RepoOut, status_code=status.HTTP_201_CREATED)
@@ -27,6 +43,11 @@ def create_repo(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    try:
+        check_github_repo(data.github_url, token=settings.github_token)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
     repo = Repository(
         name=data.name,
         description=data.description,
@@ -53,7 +74,7 @@ def get_repo(
     ).first()
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
-    return repo
+    return _fail_if_interrupted(repo, db)
 
 
 @router.delete("/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -1,9 +1,12 @@
 import json
+import logging
 from typing import List, Generator
 
-from groq import Groq
+from groq import Groq, RateLimitError
 
 from ..core.config import settings
+
+logger = logging.getLogger(__name__)
 
 _client: Groq | None = None
 
@@ -20,11 +23,16 @@ SYSTEM_PROMPT = """You are RepoSage, a senior software engineer helping develope
 Rules:
 - Answer directly and confidently using the provided code context
 - Always cite specific files and line numbers using `path/to/file.ext:L10-20` format
+- Each context line is prefixed with its real line number (`12 | code`); cite those numbers, and leave the prefixes out of code you quote
 - Use fenced code blocks with the correct language tag for every snippet
 - For broad questions ("what does this do?", "explain the structure"), synthesize across all provided context — don't just describe one file
 - For specific questions, pinpoint the exact location in the code
 - If the context genuinely doesn't contain the answer, say so briefly — don't pad the response
 - Never say "based on the provided context" — just answer as if you know the codebase"""
+
+
+def _number_lines(content: str, start_line: int) -> str:
+    return "\n".join(f"{n} | {line}" for n, line in enumerate(content.split("\n"), start_line))
 
 
 def _build_context(chunks: List[dict]) -> str:
@@ -37,7 +45,7 @@ def _build_context(chunks: List[dict]) -> str:
         parts.append(
             f"[{label}] `{c['file_path']}` lines {c['start_line']}–{c['end_line']} "
             f"(relevance: {c['score']})\n"
-            f"```{c['language']}\n{c['content']}\n```"
+            f"```{c['language']}\n{_number_lines(c['content'], c['start_line'])}\n```"
         )
     return "\n\n---\n\n".join(parts)
 
@@ -72,20 +80,31 @@ def stream_response(
     ]
     yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
 
-    stream = get_client().chat.completions.create(
-        model=settings.groq_model,
-        messages=messages,
-        max_tokens=4096,   # reasoning models spend part of this budget thinking
-        temperature=0.1,   # lower = more factual, less hallucination
-        stream=True,
-        extra_body={"reasoning_effort": "low"},
-    )
-
     full_response = ""
-    for chunk in stream:
-        delta = chunk.choices[0].delta.content
-        if delta:
-            full_response += delta
-            yield f"data: {json.dumps({'type': 'token', 'content': delta})}\n\n"
+    try:
+        stream = get_client().chat.completions.create(
+            model=settings.groq_model,
+            messages=messages,
+            max_tokens=4096,   # reasoning models spend part of this budget thinking
+            temperature=0.1,   # lower = more factual, less hallucination
+            stream=True,
+            extra_body={"reasoning_effort": "low"},
+        )
+        for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta.content
+            if delta:
+                full_response += delta
+                yield f"data: {json.dumps({'type': 'token', 'content': delta})}\n\n"
+    except Exception as e:
+        logger.exception("Generation failed")
+        message = (
+            "The AI service is busy right now. Please try again in a minute."
+            if isinstance(e, RateLimitError)
+            else "Something went wrong while generating the answer. Please try again."
+        )
+        yield f"data: {json.dumps({'type': 'error', 'message': message})}\n\n"
+        return
 
     yield f"data: {json.dumps({'type': 'done', 'full_response': full_response})}\n\n"

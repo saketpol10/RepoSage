@@ -1,12 +1,12 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from typing import Optional, List, Any
 
 
 class UserCreate(BaseModel):
     email: EmailStr
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=8)
 
 
 class UserLogin(BaseModel):
@@ -70,5 +70,5 @@ class SessionOut(BaseModel):
 
 class ChatRequest(BaseModel):
     repo_id: int
-    query: str
+    query: str = Field(min_length=1, max_length=4000)
     session_id: Optional[int] = None

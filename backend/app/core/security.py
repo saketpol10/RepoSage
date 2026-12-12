@@ -1,6 +1,7 @@
-from datetime import datetime, timedelta
-from jose import JWTError, jwt
+from datetime import datetime, timedelta, timezone
+
 import bcrypt
+import jwt
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -20,7 +21,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(data: dict) -> str:
     payload = data.copy()
-    payload["exp"] = datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes)
+    payload["exp"] = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
 
@@ -40,7 +41,7 @@ def get_current_user(
         user_id: str = payload.get("sub")
         if not user_id:
             raise exc
-    except JWTError:
+    except jwt.InvalidTokenError:
         raise exc
 
     user = db.query(User).filter(User.id == int(user_id)).first()

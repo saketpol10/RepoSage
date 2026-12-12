@@ -56,6 +56,12 @@ export default function RepoCard({ repo, onDelete }: Props) {
         </div>
       )}
 
+      {repo.status === "failed" && (
+        <p className="text-xs text-zinc-500">
+          Indexing failed. Very large repos can exceed the 5-minute limit; delete this and try again or pick a smaller repo.
+        </p>
+      )}
+
       <div className="flex gap-2 mt-auto pt-1">
         {isReady ? (
           <Link

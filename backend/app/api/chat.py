@@ -38,6 +38,7 @@ def chat_stream(
         session = db.query(ChatSession).filter(
             ChatSession.id == data.session_id,
             ChatSession.user_id == current_user.id,
+            ChatSession.repo_id == data.repo_id,
         ).first()
         if not session:
             raise HTTPException(status_code=404, detail="Session not found")
@@ -50,12 +51,13 @@ def chat_stream(
     # Build conversation history from DB
     past = db.query(ChatMessage).filter(
         ChatMessage.session_id == session.id
-    ).order_by(ChatMessage.created_at).all()
+    ).order_by(ChatMessage.id).all()
 
     history = []
-    for i in range(0, len(past) - 1, 2):
-        if past[i].role == "user" and i + 1 < len(past):
-            history.append({"question": past[i].content, "answer": past[i + 1].content})
+    # Only complete turns: a question whose answer failed has no assistant message
+    for question, answer in zip(past, past[1:]):
+        if question.role == "user" and answer.role == "assistant":
+            history.append({"question": question.content, "answer": answer.content})
 
     chunks = retrieve_chunks(data.query, data.repo_id, k=5)
 
@@ -81,6 +83,9 @@ def chat_stream(
                         captured_sources = payload["sources"]
                 except Exception:
                     pass
+
+        if not full_response:
+            return
 
         # Persist assistant reply after stream completes
         assistant_msg = ChatMessage(

@@ -48,6 +48,14 @@ npm run dev
 # App at http://localhost:3000
 ```
 
+### Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
 ### Full stack with Docker Compose
 
 ```bash
@@ -98,12 +106,12 @@ Add these secrets to your GitHub repo:
 - `VERCEL_ORG_ID` — from `.vercel/project.json` after first `vercel` deploy
 - `VERCEL_PROJECT_ID` — same file
 
-Every push to `main` will auto-deploy the frontend.
+Every push to `main` that changes `frontend/` deploys the frontend.
 
 ---
 
 ## How it works
 
-1. **Index** — paste a public GitHub repo URL; the backend fetches every code file via the GitHub API, chunks it with language-aware splitters, embeds with `all-MiniLM-L6-v2`, and stores in Qdrant
+1. **Index** — paste a public GitHub repo URL; the backend downloads the repo archive from GitHub, chunks each file with language-aware splitters, embeds with `all-MiniLM-L6-v2`, and stores in Qdrant
 2. **Retrieve** — your question is embedded and the top-5 most relevant code chunks are pulled from Qdrant with a repo-scoped filter
 3. **Generate** — chunks + conversation history are sent to Groq (gpt-oss-120b) which streams a markdown answer with file citations back to the browser via SSE

@@ -1,6 +1,7 @@
+import logging
 from typing import List
 
-from qdrant_client.models import Filter, FieldCondition, MatchValue
+from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
 
 from .ingestion import embed, get_qdrant
 from ..core.config import settings
@@ -8,11 +9,37 @@ from ..core.config import settings
 # Files that give high-level repo context — always try to surface one
 README_PATTERNS = ("readme", "contributing", "architecture", "overview", "design", "docs/")
 SCORE_THRESHOLD = 0.30
+# Below this, the question is probably broad ("what is this repo about?"), and no
+# single chunk matches it well: the README introduction is the best context
+BROAD_QUESTION_SCORE = 0.50
+README_NAMES = [
+    "README.md", "readme.md", "Readme.md", "README.rst", "README.txt", "README", "README.markdown",
+]
+
+logger = logging.getLogger(__name__)
 
 
 def _is_doc_file(path: str) -> bool:
     lower = path.lower()
     return any(p in lower for p in README_PATTERNS)
+
+
+def _readme_intro(client, repo_id: int, query_vector: List[float]) -> list:
+    try:
+        hits = client.search(
+            collection_name=settings.qdrant_collection,
+            query_vector=query_vector,
+            query_filter=Filter(must=[
+                FieldCondition(key="repo_id", match=MatchValue(value=repo_id)),
+                FieldCondition(key="file_path", match=MatchAny(any=README_NAMES)),
+            ]),
+            limit=100,
+            with_payload=True,
+        )
+    except Exception:  # e.g. the file_path index doesn't exist yet
+        logger.exception("README lookup failed")
+        return []
+    return sorted(hits, key=lambda h: h.payload["start_line"])[:2]
 
 
 def retrieve_chunks(query: str, repo_id: int, k: int = 8) -> List[dict]:
@@ -38,25 +65,12 @@ def retrieve_chunks(query: str, repo_id: int, k: int = 8) -> List[dict]:
     if not results and raw:
         results = list(raw[:3])
 
-    # Always pull in the best README/docs chunk if not already present
-    top_paths = {r.payload["file_path"] for r in results}
-    has_doc = any(_is_doc_file(p) for p in top_paths)
-
-    if not has_doc:
-        doc_hits = client.search(
-            collection_name=settings.qdrant_collection,
-            query_vector=query_vector,
-            query_filter=repo_filter,
-            limit=3,
-            with_payload=True,
-        )
-        for hit in doc_hits:
-            if _is_doc_file(hit.payload["file_path"]) and hit.payload["file_path"] not in top_paths:
-                results.append(hit)
-                break
-
-    # Sort by score descending, cap at k
     results.sort(key=lambda r: r.score, reverse=True)
+    if not results or results[0].score < BROAD_QUESTION_SCORE:
+        intro = _readme_intro(client, repo_id, query_vector)
+        intro_ids = {h.id for h in intro}
+        results = intro + [r for r in results if r.id not in intro_ids]
+
     results = results[:k]
 
     return [

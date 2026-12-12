@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { api, Repo, Source } from "@/lib/api";
-import { isLoggedIn } from "@/lib/auth";
+import { api, ApiError, Repo, Source } from "@/lib/api";
+import { isLoggedIn, logout } from "@/lib/auth";
 import MessageBubble from "@/components/chat/MessageBubble";
 
 interface Message {
@@ -63,6 +63,7 @@ export default function RepoChatPage() {
       const decoder = new TextDecoder();
       let buffer = "";
       let sources: Source[] = [];
+      let failure = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -86,12 +87,16 @@ export default function RepoChatPage() {
               );
             } else if (payload.type === "sources") {
               sources = payload.sources;
+            } else if (payload.type === "error") {
+              failure = payload.message;
             }
           } catch {
             // malformed SSE line, ignore
           }
         }
       }
+
+      if (failure) throw new Error(failure);
 
       // Finalise the assistant message
       setMessages((prev) =>
@@ -100,6 +105,11 @@ export default function RepoChatPage() {
         )
       );
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        logout();
+        router.push("/login");
+        return;
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
@@ -151,6 +161,7 @@ export default function RepoChatPage() {
         <div className="ml-auto">
           <button
             onClick={newChat}
+            disabled={streaming}
             className="text-xs text-zinc-400 hover:text-white transition-colors px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10"
           >
             New chat
