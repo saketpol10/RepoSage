@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..core.config import settings
@@ -15,6 +16,11 @@ router = APIRouter(prefix="/repos", tags=["repos"])
 
 # Indexing can't outlive the 5-minute function limit, so anything older was interrupted
 STALE_AFTER = timedelta(minutes=10)
+
+
+def readable_by(user: User):
+    """Filter for the repos a user may view and chat with: their own and the example."""
+    return or_(Repository.owner_id == user.id, Repository.id == settings.example_repo_id)
 
 
 def _fail_if_interrupted(repo: Repository, db: Session) -> Repository:
@@ -31,9 +37,15 @@ def list_repos(
     current_user: User = Depends(get_current_user),
 ):
     repos = db.query(Repository).filter(
-        Repository.owner_id == current_user.id
+        readable_by(current_user)
     ).order_by(Repository.id.desc()).all()
-    return [_fail_if_interrupted(r, db) for r in repos]
+    repos.sort(key=lambda r: r.is_example)  # the example goes last
+    repos = [_fail_if_interrupted(r, db) for r in repos]
+    # Other users can't fix a broken example, so don't show it to them
+    return [
+        r for r in repos
+        if r.owner_id == current_user.id or r.status == "indexed"
+    ]
 
 
 @router.post("", response_model=RepoOut, status_code=status.HTTP_201_CREATED)
@@ -70,7 +82,7 @@ def get_repo(
     current_user: User = Depends(get_current_user),
 ):
     repo = db.query(Repository).filter(
-        Repository.id == repo_id, Repository.owner_id == current_user.id
+        Repository.id == repo_id, readable_by(current_user)
     ).first()
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")

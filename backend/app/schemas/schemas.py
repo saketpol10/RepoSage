@@ -44,6 +44,7 @@ class RepoOut(BaseModel):
     status: str
     file_count: int
     chunk_count: int
+    is_example: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

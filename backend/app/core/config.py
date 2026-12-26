@@ -18,6 +18,9 @@ class Settings(BaseSettings):
 
     github_token: str = ""
 
+    # A ready-indexed repo that every user can read and chat with (0 = none)
+    example_repo_id: int = 0
+
     # Comma-separated string — split with .cors_origins_list
     cors_origins: str = "http://localhost:3000"
 

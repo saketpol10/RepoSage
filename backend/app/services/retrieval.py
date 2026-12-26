@@ -3,7 +3,7 @@ from typing import List
 
 from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
 
-from .ingestion import embed, get_qdrant
+from .ingestion import VECTOR_SIZE, embed, get_qdrant
 from ..core.config import settings
 
 # Files that give high-level repo context — always try to surface one
@@ -17,6 +17,15 @@ README_NAMES = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def ping_qdrant() -> None:
+    """Search with a constant vector, so the embedding model isn't loaded."""
+    get_qdrant().search(
+        collection_name=settings.qdrant_collection,
+        query_vector=[1.0] * VECTOR_SIZE,
+        limit=1,
+    )
 
 
 def _is_doc_file(path: str) -> bool:

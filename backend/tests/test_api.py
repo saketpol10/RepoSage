@@ -2,8 +2,9 @@ import json
 from datetime import datetime, timedelta
 
 from app.api import repos
-from app.models.models import ChatMessage, Repository
-from app.services import ingestion
+from app.core.config import settings
+from app.models.models import ChatMessage, ChatSession, Repository
+from app.services import ingestion, retrieval
 
 
 def add_repo(client, auth):
@@ -136,3 +137,61 @@ def test_delete_removes_vectors(client, signup, qdrant, llm):
     assert qdrant.count("code_chunks").count > 0
     assert client.delete(f"/api/repos/{rid}", headers=auth).status_code == 204
     assert qdrant.count("code_chunks").count == 0
+
+
+def test_example_repo_is_shared_but_read_only(client, signup, llm, monkeypatch):
+    owner, visitor = signup("ada"), signup("bob")
+    example, private = add_repo(client, owner), add_repo(client, owner)
+    monkeypatch.setattr(settings, "example_repo_id", example)
+    own = add_repo(client, visitor)
+
+    listed = client.get("/api/repos", headers=visitor).json()
+    assert [(r["id"], r["is_example"]) for r in listed] == [(own, False), (example, True)]
+    assert client.get(f"/api/repos/{example}", headers=visitor).status_code == 200
+    assert client.get(f"/api/repos/{private}", headers=visitor).status_code == 404
+    assert ask(client, visitor, example, "login")[1][-1]["type"] == "done"
+    assert client.delete(f"/api/repos/{example}", headers=visitor).status_code == 404
+
+    # Conversations about the example stay private to each user
+    assert client.get(f"/api/chat/sessions/{example}", headers=owner).json() == []
+
+
+def test_broken_example_is_hidden_from_other_users(client, signup, monkeypatch, db_session):
+    owner, visitor = signup("ada"), signup("bob")
+    example = add_repo(client, owner)
+    monkeypatch.setattr(settings, "example_repo_id", example)
+    db = db_session()
+    db.get(Repository, example).status = "failed"
+    db.commit()
+    assert client.get("/api/repos", headers=visitor).json() == []
+    assert len(client.get("/api/repos", headers=owner).json()) == 1
+
+
+def test_latest_session_can_be_restored(client, signup, llm, db_session):
+    auth = signup()
+    rid = add_repo(client, auth)
+    ask(client, auth, rid, "old")
+    r, _ = ask(client, auth, rid, "first")
+    sid = int(r.headers["x-session-id"])
+    ask(client, auth, rid, "second", sid)
+    db = db_session()
+    db.add(ChatSession(user_id=1, repo_id=rid))  # empty: its first question failed
+    db.commit()
+
+    sessions = client.get(f"/api/chat/sessions/{rid}?limit=1", headers=auth).json()
+    assert [s["id"] for s in sessions] == [sid]
+    messages = sessions[0]["messages"]
+    assert [m["content"] for m in messages] == ["first", "answer 2!", "second", "answer 3!"]
+    assert messages[1]["sources"]
+
+
+def test_search_health(client, signup, monkeypatch):
+    add_repo(client, signup())
+    assert client.get("/health/search").json() == {"status": "ok"}
+
+    def down():
+        raise ConnectionError("secret host")
+
+    monkeypatch.setattr(retrieval, "get_qdrant", down)
+    r = client.get("/health/search")
+    assert r.status_code == 503 and "secret" not in r.text

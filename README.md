@@ -86,9 +86,12 @@ QDRANT_API_KEY=...
 GITHUB_TOKEN=...            # read-only, public repos; raises the GitHub API limit
 SECRET_KEY=<openssl rand -hex 32>
 CORS_ORIGINS=https://your-app.vercel.app
+EXAMPLE_REPO_ID=...         # optional: id of an indexed repo that every user can chat with
 ```
 
 The embedding model (~90 MB) is downloaded to `/tmp` on a cold start, so the first request after idle takes a few seconds longer. Indexing must finish within Vercel's 5-minute function limit, which covers typical small and medium repos.
+
+A daily Vercel schedule (`backend/vercel.json`) calls `/health/search`, which runs a small Qdrant search, because Qdrant suspends free clusters after a week without use.
 
 `backend/Dockerfile` builds the same backend as a container for any other host.
 

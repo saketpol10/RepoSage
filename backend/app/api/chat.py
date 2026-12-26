@@ -1,10 +1,11 @@
 import json
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from .repos import readable_by
 from ..core.database import get_db
 from ..core.security import get_current_user
 from ..models.models import User, Repository, ChatSession, ChatMessage
@@ -23,7 +24,7 @@ def chat_stream(
 ):
     repo = db.query(Repository).filter(
         Repository.id == data.repo_id,
-        Repository.owner_id == current_user.id,
+        readable_by(current_user),
     ).first()
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
@@ -111,13 +112,15 @@ def chat_stream(
 @router.get("/sessions/{repo_id}", response_model=List[SessionOut])
 def get_sessions(
     repo_id: int,
+    limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     return db.query(ChatSession).filter(
         ChatSession.repo_id == repo_id,
         ChatSession.user_id == current_user.id,
-    ).order_by(ChatSession.created_at.desc()).all()
+        ChatSession.messages.any(),
+    ).order_by(ChatSession.id.desc()).limit(limit).all()
 
 
 @router.delete("/sessions/{session_id}", status_code=204)

@@ -1,6 +1,7 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from datetime import datetime
+from ..core.config import settings
 from ..core.database import Base
 
 
@@ -31,6 +32,10 @@ class Repository(Base):
     chunk_count = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+    @property
+    def is_example(self) -> bool:
+        return bool(settings.example_repo_id) and self.id == settings.example_repo_id
+
     owner = relationship("User", back_populates="repos")
     sessions = relationship("ChatSession", back_populates="repo", cascade="all, delete-orphan")
 
@@ -45,7 +50,8 @@ class ChatSession(Base):
 
     user = relationship("User", back_populates="sessions")
     repo = relationship("Repository", back_populates="sessions")
-    messages = relationship("ChatMessage", back_populates="session", cascade="all, delete-orphan")
+    messages = relationship("ChatMessage", back_populates="session", cascade="all, delete-orphan",
+                            order_by="ChatMessage.id")
 
 
 class ChatMessage(Base):

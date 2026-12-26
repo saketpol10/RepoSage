@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { api, ApiError, Repo, Source } from "@/lib/api";
+import { api, ApiError, ChatSession, Repo, Source } from "@/lib/api";
 import { isLoggedIn, logout } from "@/lib/auth";
 import MessageBubble from "@/components/chat/MessageBubble";
 
@@ -13,6 +13,20 @@ interface Message {
   content: string;
   sources?: Source[];
   streaming?: boolean;
+}
+
+// Marks a chat the user just started, so a reload doesn't bring back the previous one
+const NEW_CHAT = "?chat=new";
+
+function toMessages(session: ChatSession): Message[] {
+  return session.messages.flatMap((m, i) => {
+    const message: Message = { id: `saved-${m.id}`, role: m.role, content: m.content, sources: m.sources };
+    // Answers that failed or were interrupted by a reload are never saved
+    const unanswered = m.role === "user" && session.messages[i + 1]?.role !== "assistant";
+    return unanswered
+      ? [message, { id: `missing-${m.id}`, role: "assistant" as const, content: "_This answer wasn't completed. Please ask again._" }]
+      : [message];
+  });
 }
 
 export default function RepoChatPage() {
@@ -25,6 +39,7 @@ export default function RepoChatPage() {
   const [input, setInput] = useState("");
   const [sessionId, setSessionId] = useState<number | undefined>();
   const [streaming, setStreaming] = useState(false);
+  const [restoring, setRestoring] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -37,11 +52,27 @@ export default function RepoChatPage() {
     api.repos.get(repoId).then(setRepo).catch(() => router.push("/dashboard"));
   }, [repoId, router]);
 
+  // Bring back the latest conversation
+  useEffect(() => {
+    if (!isLoggedIn()) return;
+    if (window.location.search === NEW_CHAT) { setRestoring(false); return; }
+    let cancelled = false;
+    api.chat.getLatestSession(repoId)
+      .then((session) => {
+        if (cancelled || !session) return;
+        setSessionId(session.id);
+        setMessages(toMessages(session));
+      })
+      .catch(() => {}) // the chat still works without its history
+      .finally(() => { if (!cancelled) setRestoring(false); });
+    return () => { cancelled = true; };
+  }, [repoId]);
+
   useEffect(() => { scrollToBottom(); }, [messages, scrollToBottom]);
 
   async function send() {
     const query = input.trim();
-    if (!query || streaming) return;
+    if (!query || streaming || restoring) return;
 
     setInput("");
     setStreaming(true);
@@ -57,7 +88,10 @@ export default function RepoChatPage() {
 
       // Capture session id from response header
       const sid = res.headers.get("X-Session-Id");
-      if (sid && !sessionId) setSessionId(Number(sid));
+      if (sid && !sessionId) {
+        setSessionId(Number(sid));
+        window.history.replaceState(null, "", window.location.pathname);
+      }
 
       const reader = res.body!.getReader();
       const decoder = new TextDecoder();
@@ -133,6 +167,7 @@ export default function RepoChatPage() {
   function newChat() {
     setMessages([]);
     setSessionId(undefined);
+    window.history.replaceState(null, "", NEW_CHAT);
   }
 
   const suggestions = [
@@ -161,7 +196,7 @@ export default function RepoChatPage() {
         <div className="ml-auto">
           <button
             onClick={newChat}
-            disabled={streaming}
+            disabled={streaming || restoring}
             className="text-xs text-zinc-400 hover:text-white transition-colors px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10"
           >
             New chat
@@ -171,7 +206,7 @@ export default function RepoChatPage() {
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-6 space-y-5 max-w-3xl mx-auto w-full">
-        {messages.length === 0 && repo?.status === "indexed" && (
+        {messages.length === 0 && !restoring && repo?.status === "indexed" && (
           <div className="pt-8 space-y-6 text-center">
             <div>
               <div className="text-4xl mb-3">⬡</div>
@@ -226,7 +261,7 @@ export default function RepoChatPage() {
           />
           <button
             onClick={send}
-            disabled={!input.trim() || streaming}
+            disabled={!input.trim() || streaming || restoring}
             className="shrink-0 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors rounded-xl px-4 py-3 text-sm font-medium"
           >
             {streaming ? (

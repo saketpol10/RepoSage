@@ -75,12 +75,14 @@ export default function RepoCard({ repo, onDelete }: Props) {
             Open Chat
           </span>
         )}
-        <button
-          onClick={() => onDelete(repo.id)}
-          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 hover:text-red-400 text-xs transition-colors"
-        >
-          Delete
-        </button>
+        {!repo.is_example && (
+          <button
+            onClick={() => onDelete(repo.id)}
+            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 hover:text-red-400 text-xs transition-colors"
+          >
+            Delete
+          </button>
+        )}
       </div>
     </div>
   );

@@ -72,6 +72,7 @@ export interface Repo {
   status: "pending" | "indexing" | "indexed" | "failed";
   file_count: number;
   chunk_count: number;
+  is_example: boolean;
   created_at: string;
 }
 
@@ -125,8 +126,8 @@ export const api = {
   },
 
   chat: {
-    getSessions: (repoId: number) =>
-      request<ChatSession[]>(`/api/chat/sessions/${repoId}`),
+    getLatestSession: async (repoId: number): Promise<ChatSession | undefined> =>
+      (await request<ChatSession[]>(`/api/chat/sessions/${repoId}?limit=1`))[0],
     deleteSession: (sessionId: number) =>
       request<void>(`/api/chat/sessions/${sessionId}`, { method: "DELETE" }),
 

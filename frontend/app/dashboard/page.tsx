@@ -102,7 +102,9 @@ export default function DashboardPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-bold">Your Repositories</h1>
           <p className="text-sm text-zinc-400">
-            Index a GitHub repo and start asking questions about the codebase.
+            {repos.length > 0 && repos.every((r) => r.is_example)
+              ? "Try the example below, or index a GitHub repo of your own."
+              : "Index a GitHub repo and start asking questions about the codebase."}
           </p>
         </div>
 
