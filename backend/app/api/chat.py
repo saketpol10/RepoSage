@@ -10,7 +10,7 @@ from ..core.database import get_db
 from ..core.security import get_current_user
 from ..models.models import User, Repository, ChatSession, ChatMessage
 from ..schemas.schemas import SessionOut, ChatRequest
-from ..services.retrieval import retrieve_chunks
+from ..services.retrieval import list_files, retrieve_chunks
 from ..services.generation import stream_response
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -61,6 +61,7 @@ def chat_stream(
             history.append({"question": question.content, "answer": answer.content})
 
     chunks = retrieve_chunks(data.query, data.repo_id, k=5)
+    file_list = list_files(data.repo_id)
 
     # Persist user message before streaming
     user_msg = ChatMessage(session_id=session.id, role="user", content=data.query, sources=[])
@@ -73,7 +74,7 @@ def chat_stream(
         full_response = ""
         captured_sources = []
 
-        for event in stream_response(data.query, chunks, history):
+        for event in stream_response(data.query, chunks, history, file_list):
             yield event
             if event.startswith("data: "):
                 try:

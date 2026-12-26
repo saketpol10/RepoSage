@@ -10,7 +10,7 @@ AI-powered codebase onboarding assistant. Index any public GitHub repo and ask n
 | Vector DB | Qdrant Cloud (free tier) |
 | LLM | Groq (openai/gpt-oss-120b) — streaming |
 | Embeddings | all-MiniLM-L6-v2 (FastEmbed / ONNX Runtime, no PyTorch) |
-| Frontend | Next.js 15 · TypeScript · Tailwind CSS |
+| Frontend | Next.js 16 · TypeScript · Tailwind CSS |
 | Database | Neon PostgreSQL (SQLite fallback for local dev) |
 | Deploy | Vercel: frontend via GitHub Actions, backend as a Python (FastAPI) function |
 
@@ -116,5 +116,5 @@ Every push to `main` that changes `frontend/` deploys the frontend.
 ## How it works
 
 1. **Index** — paste a public GitHub repo URL; the backend downloads the repo archive from GitHub, chunks each file with language-aware splitters, embeds with `all-MiniLM-L6-v2`, and stores in Qdrant
-2. **Retrieve** — your question is embedded and the top-5 most relevant code chunks are pulled from Qdrant with a repo-scoped filter
+2. **Retrieve** — your question is embedded and the top-5 most relevant code chunks are pulled from Qdrant with a repo-scoped filter, along with the repo's file list
 3. **Generate** — chunks + conversation history are sent to Groq (gpt-oss-120b) which streams a markdown answer with file citations back to the browser via SSE

@@ -27,6 +27,7 @@ Rules:
 - Use fenced code blocks with the correct language tag for every snippet
 - For broad questions ("what does this do?", "explain the structure"), synthesize across all provided context — don't just describe one file
 - For specific questions, pinpoint the exact location in the code
+- The file list shows which files exist. Never mention files or folders that are not in it, and don't guess what a file contains if you only see its name
 - If the context genuinely doesn't contain the answer, say so briefly — don't pad the response
 - Never say "based on the provided context" — just answer as if you know the codebase"""
 
@@ -54,8 +55,14 @@ def stream_response(
     query: str,
     chunks: List[dict],
     history: List[dict],
+    file_list: str = "",
 ) -> Generator[str, None, None]:
     context = _build_context(chunks)
+    if file_list:
+        context = (
+            "Files in the repository (tests, binaries, empty and very large files are left out):\n"
+            f"{file_list}\n\n---\n\n{context}"
+        )
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 

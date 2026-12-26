@@ -195,3 +195,35 @@ def test_search_health(client, signup, monkeypatch):
     monkeypatch.setattr(retrieval, "get_qdrant", down)
     r = client.get("/health/search")
     assert r.status_code == 503 and "secret" not in r.text
+
+
+def test_prompt_lists_only_this_repos_files(client, signup, llm, monkeypatch):
+    auth = signup()
+    rid = add_repo(client, auth)
+    monkeypatch.setattr(ingestion, "fetch_github_files", lambda url, token="": [("other.py", "x = 1")])
+    add_repo(client, auth)
+    ask(client, auth, rid, "structure")
+    prompt = llm.calls[0][-1]["content"]
+    assert "README.md\nsrc/auth.py\n" in prompt and "other.py" not in prompt
+
+
+def test_chat_works_without_file_list(client, signup, llm, qdrant, monkeypatch):
+    def broken(**_):
+        raise RuntimeError("no facets")
+
+    auth = signup()
+    rid = add_repo(client, auth)
+    monkeypatch.setattr(qdrant, "facet", broken)
+    assert ask(client, auth, rid, "login")[1][-1]["type"] == "done"
+
+
+def test_long_file_lists_are_shortened():
+    small = retrieval._format_file_list(["b.py", "a/x.py"])
+    assert small == "a/x.py\nb.py"
+
+    deep = [f"src/pkg{i % 5}/module{i}/file.py" for i in range(400)] + ["README.md"]
+    text = retrieval._format_file_list(deep)
+    assert text == "README.md\n" + "\n".join(f"src/pkg{i}/ (80 files)" for i in range(5))
+
+    flat = retrieval._format_file_list([f"file_number_{i}.py" for i in range(1000)])
+    assert len(flat) < retrieval.MAX_FILE_LIST_CHARS + 50 and flat.endswith("(list shortened)")

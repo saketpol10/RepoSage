@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from typing import List
 
 from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
@@ -16,6 +17,10 @@ README_NAMES = [
     "README.md", "readme.md", "Readme.md", "README.rst", "README.txt", "README", "README.markdown",
 ]
 
+# Keeps the prompt within Groq's free-tier tokens-per-minute limit
+MAX_FILE_LIST_CHARS = 3000
+MAX_FILES_LISTED = 5000
+
 logger = logging.getLogger(__name__)
 
 
@@ -26,6 +31,42 @@ def ping_qdrant() -> None:
         query_vector=[1.0] * VECTOR_SIZE,
         limit=1,
     )
+
+
+def _format_file_list(paths: List[str]) -> str:
+    """List every path or, if that's too long, folders with file counts."""
+    text = "\n".join(sorted(paths))
+    # Try the deepest folder level first, then shallower ones until it fits
+    for depth in (3, 2, 1):
+        if len(text) <= MAX_FILE_LIST_CHARS:
+            return text
+        groups = Counter()
+        for path in paths:
+            *folders, name = path.split("/")
+            groups["/".join(folders[:depth]) + "/" if folders else name] += 1
+        text = "\n".join(
+            f"{g} ({n} files)" if g.endswith("/") else g for g, n in sorted(groups.items())
+        )
+    if len(text) <= MAX_FILE_LIST_CHARS:
+        return text
+    return text[:MAX_FILE_LIST_CHARS].rsplit("\n", 1)[0] + "\n... (list shortened)"
+
+
+def list_files(repo_id: int) -> str:
+    """The repo's indexed files as text, or "" if they can't be listed."""
+    try:
+        hits = get_qdrant().facet(
+            collection_name=settings.qdrant_collection,
+            key="file_path",
+            facet_filter=Filter(
+                must=[FieldCondition(key="repo_id", match=MatchValue(value=repo_id))]
+            ),
+            limit=MAX_FILES_LISTED,
+        ).hits
+    except Exception:  # answers still work without it
+        logger.exception("Listing files failed")
+        return ""
+    return _format_file_list([h.value for h in hits])
 
 
 def _is_doc_file(path: str) -> bool:
