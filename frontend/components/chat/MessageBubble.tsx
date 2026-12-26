@@ -27,7 +27,9 @@ export default function MessageBubble({ role, content, sources }: Props) {
     <div className="flex flex-col gap-2">
       <div className="glass rounded-2xl rounded-tl-sm px-4 py-3 text-sm prose prose-invert prose-sm max-w-none
           prose-code:font-mono prose-code:text-indigo-300 prose-code:bg-white/5 prose-code:px-1 prose-code:rounded
-          prose-pre:p-0 prose-pre:bg-transparent">
+          prose-code:font-normal prose-code:before:content-none prose-code:after:content-none
+          prose-pre:p-0 prose-pre:bg-transparent [&_pre_code]:bg-transparent [&_pre_code]:p-0
+          [&>:first-child]:mt-0 [&>:last-child]:mb-0">
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           components={{
